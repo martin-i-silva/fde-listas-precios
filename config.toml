@@ -1,0 +1,73 @@
+# Parámetros del motor. Este archivo SÍ se sube a GitHub: no tiene secretos.
+# Las claves de las API van en .env, nunca acá.
+
+# Proveedor activo: openai, anthropic, google o groq.
+# También se puede elegir al correr:  uv run python src/motor.py --proveedor anthropic
+proveedor = "groq"
+
+[motor]
+max_reintentos_validacion = 1    # la consigna pide un solo reintento
+timeout_segundos = 30
+max_tokens = 1000                # tope de tokens de salida (Anthropic lo exige)
+
+[prompt]
+archivo = "prompts/sistema_v2.txt"
+version = "sistema_v2"   # v1 elegía sola entre candidatos que el ERP no distingue
+
+[reglas]
+# HU1, criterio 2 de la PE1: todo cruce con score < 0,85 lo revisa Dirección.
+umbral_revision = 0.85
+
+[medicion]
+# El plan gratuito de Groq limita los tokens por minuto y cada consulta usa ~1.900.
+# Sin pausa, el SDK espera y reintenta solo, y esa espera se mide como latencia.
+# La pausa va entre consultas, fuera de la latencia medida.
+pausa_entre_consultas_s = 20
+
+[kpi]
+# Metas de la PE1. src/medir.py compara los promedios de las 5 consultas contra estas metas.
+meta_exactitud = 0.92                 # KPI técnico: >= 92% de artículos bien resueltos
+meta_segundos_por_proveedor = 60      # HU1, criterio 3: proveedor de ~300 artículos en < 60 s
+meta_costo_usd_por_proveedor = 0.15   # HU1, criterio 3: < USD 0,15 de inferencia por proveedor
+articulos_por_proveedor = 300
+porcentaje_resuelto_por_codigo = 0.532  # PE1, hallazgo 2: el 53,2% se cruza por código, sin IA
+llamadas_en_paralelo = 5              # supuesto de la proyección; ver README
+
+# --- Un bloque por proveedor -----------------------------------------------------
+# precio_entrada y precio_salida: USD por millón de tokens, tarifa del plan PAGO.
+# En los planes gratuitos no se paga, pero el motor calcula cuánto costaría en producción.
+# Verificar modelos y precios en la página de cada proveedor antes de medir.
+
+[proveedores.openai]
+modelo = "gpt-6-luna"
+variable_clave = "OPENAI_API_KEY"
+plan = "pago"
+precio_entrada = 0.10
+precio_salida = 0.50
+# https://developers.openai.com/api/docs/pricing
+
+[proveedores.anthropic]
+modelo = "claude-haiku-5-5"
+variable_clave = "ANTHROPIC_API_KEY"
+plan = "pago"
+precio_entrada = 0.10
+precio_salida = 0.50
+# https://platform.claude.com/docs/en/about-claude/pricing
+
+[proveedores.google]
+modelo = "gemini-3.5-flash-lite"
+variable_clave = "GEMINI_API_KEY"
+plan = "gratis"
+precio_entrada = 0.30
+precio_salida = 2.50
+# https://ai.google.dev/gemini-api/docs/pricing
+# En el plan gratuito Google puede usar los prompts para mejorar sus productos:
+# choca con el riesgo 3 de la PE1, por eso no es el proveedor por defecto.
+
+[proveedores.groq]
+modelo = "openai/gpt-oss-20b"
+variable_clave = "GROQ_API_KEY"
+plan = "gratis"
+precio_entrada = 0.075   # tarifa vigente en oct. 2026 (la de lanzamiento era 0.10)
+precio_salida = 0.30     # (la de lanzamiento era 0.50)
+# https://groq.com/pricing  ·  límites del plan gratuito: https://console.groq.com/docs/rate-limits
