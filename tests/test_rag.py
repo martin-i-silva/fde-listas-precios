@@ -100,7 +100,7 @@ def test_candidatos_solo_de_la_lista_del_proveedor(entorno):
     col, embedder, _ = entorno
     traza = buscar("TORNILLO PARA BISAGRA TORNIMAX 3.5 X 16", OPERADOR, 10, col, embedder,
                    proveedores=["herrajes_norte"], tipos=["lista"])
-    # TORNIMAX también figura en la lista de Bulonera Sur: la marca no es el proveedor.
+    # TORNIMAX también figura en la lista de Bulonera Sur: no debe colarse como candidato.
     assert {r.metadatos["proveedor"] for r in traza.resultados} == {"herrajes_norte"}
 
 

@@ -185,10 +185,6 @@ Etiqueta `pe3`. Todo sigue siendo sintético: 3 proveedores inventados (`buloner
 | Búsqueda | `src/recuperacion.py` | usuario → rol → `where` → vectorial ‖ BM25 → RRF |
 | Generación | `src/rag.py` (`responder`) | Arma la `Entrada` de la PE2 con lo recuperado y la pasa al motor, que ahora exige fuentes |
 
-`agru_3` del ERP es la marca, no el proveedor: una marca puede comprarse a más de un proveedor
-(en los datos, `TORNIMAX` aparece en dos listas). Para el TP la exportación ya trae la columna
-`proveedor`. En el cliente esa relación hay que construirla.
-
 ### Flujo de `responder({"usuario": ..., "codigo_erp": ...})`
 
 1. **Usuario → rol** (`[rag.usuarios]` en `config.toml`). Sin rol, `SIN_PERMISO` y no se busca.
@@ -295,7 +291,7 @@ otra clave además de la de Groq. La primera vez se descargan ~220 MB.
 
 ```
 datos/
-├── erp/catalogo_erp.csv          exportación del ERP (con agru_3 = marca y proveedor)
+├── erp/catalogo_erp.csv          exportación del ERP (rubro, subrubro, marca y proveedor)
 ├── proveedores/*.csv             listas de 3 proveedores (con precio: la ingesta lo descarta)
 ├── documentos/*.md               criterios, condiciones y bonificaciones (frontmatter con roles)
 ├── equivalencias_aprobadas.csv
