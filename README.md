@@ -1,4 +1,4 @@
-# fde-listas-precios · Motor LLM base (Preentrega 2)
+# fde-listas-precios · Motor LLM (PE2) y RAG con permisos (PE3)
 
 Motor del caso de la PE1: una distribuidora de herrajes que no logra cargar en su ERP los
 códigos de sus proveedores, y por eso actualiza a mano unas 50 listas de precios por mes.
@@ -17,9 +17,10 @@ Todos los datos del repositorio son sintéticos. No hay proveedores, códigos ni
 > me muestre solo los casos dudosos y genere el Excel de carga de códigos, para destrabar el alta
 > de los ~55 proveedores que hoy postergo por falta de tiempo.
 
-Esta entrega cubre el núcleo de esa historia: la sugerencia de **una** equivalencia, validada.
-La búsqueda de candidatos en el catálogo (RAG), la pantalla de revisión y el Excel quedan para
-las próximas entregas: acá los candidatos llegan ya preseleccionados.
+La PE2 cubre el núcleo de esa historia: la sugerencia de **una** equivalencia, validada, con
+candidatos preseleccionados. La PE3 agrega la búsqueda de esos candidatos (RAG con permisos por
+rol): ver [PE3: RAG con permisos](#pe3-rag-con-permisos). La pantalla de revisión y el Excel
+quedan para las próximas entregas.
 
 ## Contrato de datos (`src/contratos.py`)
 
@@ -169,3 +170,140 @@ completa está en `resultados/medicion_groq.md`.
 - **Cuando la salida no valida:** se registra el campo, se reintenta una vez con los errores a
   la vista del modelo y, si vuelve a fallar, se devuelve un error estructurado. El artículo queda
   para revisión manual: nunca se carga una equivalencia sin validar.
+
+## PE3: RAG con permisos
+
+Etiqueta `pe3`. Todo sigue siendo sintético: 3 proveedores inventados (`bulonera_sur`,
+`herrajes_norte`, `metalurgica_oeste`), 23 artículos del ERP y 5 documentos.
+
+### Qué hace cada pieza
+
+| Pieza | Dónde | Para qué |
+|---|---|---|
+| Catálogo del ERP | `src/catalogo.py` → SQLite | Consultas exactas: qué artículos se le compran a cada proveedor. Sin búsqueda semántica. Guarda el precio pero ninguna consulta lo devuelve |
+| Índice RAG | `src/ingesta.py` → ChromaDB | Lo que **no** se resuelve con un `WHERE`: encontrar qué fila de la lista del proveedor es el artículo del ERP, y qué criterio o condición aplica |
+| Búsqueda | `src/recuperacion.py` | usuario → rol → `where` → vectorial ‖ BM25 → RRF |
+| Generación | `src/rag.py` (`responder`) | Arma la `Entrada` de la PE2 con lo recuperado y la pasa al motor, que ahora exige fuentes |
+
+`agru_3` del ERP es la marca, no el proveedor: una marca puede comprarse a más de un proveedor
+(en los datos, `TORNIMAX` aparece en dos listas). Para el TP la exportación ya trae la columna
+`proveedor`. En el cliente esa relación hay que construirla.
+
+### Flujo de `responder({"usuario": ..., "codigo_erp": ...})`
+
+1. **Usuario → rol** (`[rag.usuarios]` en `config.toml`). Sin rol, `SIN_PERMISO` y no se busca.
+2. **Artículo** desde el catálogo del ERP: descripción y proveedor.
+3. **Candidatos:** búsqueda híbrida en la lista de **ese** proveedor (`k_candidatos = 8`). Si
+   una fila tiene el mismo código que el ERP, entra primero y la resuelve la regla `EXACTO` de
+   la PE2, sin tokens.
+4. **Contexto, con cupos:** la equivalencia aprobada de ese artículo (si existe), 2 fragmentos
+   de las condiciones de su proveedor y 2 de los criterios generales.
+5. **Control del prompt:** `verificar_aislamiento()` busca en el prompt armado cualquier
+   fragmento que el rol no puede ver o que es `al_llm: no`. Si lo encuentra, corta.
+6. **Motor de la PE2** con `prompts/sistema_v3.txt`. La `Salida` suma `fuentes` (regla 9:
+   solo `fragmento_id` recuperados, y siempre la fila elegida) y `requiere_humano`, que no
+   decide el modelo: es `true` con `REVISAR`, `SIN_COINCIDENCIA` o cualquier error.
+
+### Roles y documentos
+
+| Documento | Tipo | `DIRECCION` | `OPERADOR_ADMIN` | ¿Va al modelo? |
+|---|---|---|---|---|
+| `lista_<proveedor>` (3) | una fila por artículo, sin precio | ✓ | ✓ | sí |
+| `equivalencias_aprobadas` | una fila por equivalencia | ✓ | ✓ | sí |
+| `criterios_equivalencia` | texto, fragmentado | ✓ | ✓ | sí |
+| `condiciones_<proveedor>` (3) | texto, fragmentado | ✓ | ✓ | sí |
+| `bonificaciones_negociadas` | texto, fragmentado | ✓ | — | **nunca** |
+
+Un documento sin `roles` en el frontmatter lo ve solo `DIRECCION` (deny by default).
+Las bonificaciones las puede **buscar** Dirección, pero están marcadas `al_llm: no`: no viajan al
+modelo para ningún rol, porque el riesgo 3 de la PE1 prohíbe mandar datos comerciales y para
+cruzar códigos no hacen falta.
+
+### Controles en capas
+
+1. **Filtro previo:** el mismo `where` (rol, proveedor, tipo, `al_llm`) en la búsqueda
+   vectorial y en el corpus del BM25. Lo prohibido no entra ni al cálculo de puntajes.
+2. **Lista blanca de columnas en la ingesta:** de las listas solo entran código, descripción
+   y unidad. Un test busca cada precio de los CSV en todo el índice y en los prompts.
+3. **Verificación del prompt** antes de llamar al modelo (`FugaDeDatos`).
+4. **Grounding validado por el contrato:** una fuente inventada o una sugerencia sin la fila
+   elegida no valida, se reintenta una vez y, si falla, `VALIDACION_SALIDA` → `requiere_humano`.
+
+### Cómo correrlo
+
+Los embeddings son locales (`fastembed`, modelo multilingüe de 384 dimensiones): no hace falta
+otra clave además de la de Groq. La primera vez se descargan ~220 MB.
+
+| Para | Comando |
+|---|---|
+| Ingesta (un solo comando: ERP + índice) | `uv run python src/ingesta.py` (opcional `--tamano 200 --solapamiento 0`) |
+| Golden set y Top-k (sin API key) | `uv run python src/evaluar.py` → `resultados/topk.md` |
+| Golden set de punta a punta (Groq) | `uv run python src/evaluar.py --con-llm` → `resultados/golden_llm.md` |
+| Mapear los artículos de un proveedor | `uv run python src/mapear.py --proveedor metalurgica_oeste --usuario admin.operadora` |
+| Ver una respuesta completa | `uv run python src/mapear.py --codigos 230118 104560 --json` |
+| Reemplazar la lista de un proveedor | `uv run python src/mapear.py --proveedor herrajes_norte --lista ruta/herrajes_norte.csv` |
+| Tests (PE2 + PE3, sin red ni API key) | `uv run pytest` |
+
+### Resultados (`resultados/`)
+
+- **Top-k** (`topk.md`), 6 preguntas normales. Con fragmentos medianos: vectorial 2/6 en
+  Evid@1, BM25 5/6, híbrida 5/6; en Evid@3, 5/6, 6/6 y 6/6. Con fragmentos chicos (200
+  caracteres, sin solapamiento) la híbrida baja a 3/6 en Evid@1. Restringidos: 2/2 sin fuga en
+  las 6 combinaciones.
+- **Híbrida contra vectorial:** en los tornillos 8 x 1 y 10 x 1 1/2, la vectorial pone la fila
+  correcta tercera, detrás de medidas vecinas o de la variante punta aguja. La híbrida la pone
+  primera. En la bisagra con cierre suave, la vectorial la deja octava y la híbrida tercera.
+- **Punta a punta** (`golden_llm.md`): 5 de 5 artículos con el estado esperado, todos al primer
+  intento, ~2.400 tokens de entrada por consulta.
+- **Permisos** (`tests_rag.txt`): 34 tests del RAG, más los 33 de la PE2.
+
+### Decisiones y trade-offs
+
+- **Chunking de 500 caracteres con 50 de solapamiento (10%).** Solo se fragmentan los textos.
+  Las listas y las equivalencias van una fila por fragmento: cortar una fila no tiene sentido y
+  mezclar filas haría que un fragmento hable de varios productos. Con 200 caracteres la regla
+  queda separada de su excepción (bisagras por docena, *excepto* cierre lento por dos docenas;
+  no elegir por descarte, *excepto* si hay una equivalencia aprobada) y la pregunta 6 cae del
+  puesto 1 al 6.
+- **Iteración del contexto.** La primera versión recuperaba un solo top 3 mezclado
+  (equivalencias y documentos). Para la bisagra con cierre suave, equivalencias de *otros*
+  artículos desplazaron al criterio de sinónimos y el modelo respondió `SIN_COINCIDENCIA`
+  (`resultados/golden_llm_v1_contexto_mezclado.md`). Ahora cada tipo de evidencia tiene su cupo.
+  En la corrida siguiente esa bisagra no validó en ninguno de los dos intentos y fue a revisión
+  humana. Esa corrida no registró qué campo falló: por eso `evaluar.py` ahora guarda el campo.
+  Las 5 corridas posteriores del mismo artículo salieron bien al primer intento.
+- **Embeddings locales en lugar de una API.** Gratis, sin otra clave y sin que las
+  descripciones salgan de la máquina. Su debilidad son las medidas y los códigos casi iguales,
+  y eso lo compensa el BM25. Si la exactitud no alcanzara, se prueba un modelo más grande
+  (`paraphrase-multilingual-mpnet-base-v2`, 768 dimensiones) cambiando una línea de
+  `config.toml` y volviendo a correr la ingesta.
+- **Cuándo dejar ChromaDB.** Chroma embebido alcanza mientras el índice entre en una máquina y
+  lo use un solo proceso: unos 55 proveedores × ~2.000 filas ≈ 110.000 fragmentos.
+  **Pinecone** conviene si el volumen crece mucho (millones de vectores), si hay muchas
+  consultas concurrentes o si no hay quien opere infraestructura. Para este cliente, la opción
+  de producción analizada es **Postgres con `pgvector`**: el catálogo del ERP ya vive en una base
+  relacional, la búsqueda léxica sale de `tsvector` y la vectorial de `pgvector` en la misma
+  consulta, los permisos y el proveedor son un `WHERE` o un `JOIN`, y es una sola base que
+  respaldar, sin otro proveedor ni otra factura.
+
+### Estructura nueva
+
+```
+datos/
+├── erp/catalogo_erp.csv          exportación del ERP (con agru_3 = marca y proveedor)
+├── proveedores/*.csv             listas de 3 proveedores (con precio: la ingesta lo descarta)
+├── documentos/*.md               criterios, condiciones y bonificaciones (frontmatter con roles)
+├── equivalencias_aprobadas.csv
+└── golden_set.json               10 preguntas: 6 normales, 2 sin respuesta, 2 restringidas
+prompts/sistema_v3.txt            el v2 más las reglas de evidencia y fuentes
+src/
+├── catalogo.py                   catálogo del ERP en SQLite
+├── embeddings.py                 embeddings locales
+├── ingesta.py                    lectura, chunking, metadatos y ChromaDB
+├── recuperacion.py               rol, where, vectorial, BM25 y RRF
+├── rag.py                        responder()
+├── evaluar.py                    golden set × 2 chunkings × 3 modos
+└── mapear.py                     el flujo de un proveedor completo
+tests/test_rag.py                 permisos, precios, aislamiento del prompt y grounding
+```
+
