@@ -11,6 +11,7 @@ import argparse
 import json
 import logging
 import time
+from functools import partial
 
 from pydantic import ValidationError
 
@@ -30,8 +31,9 @@ log = logging.getLogger("motor")
 
 
 # --- 1. Prompt: vive en un archivo aparte, no dentro de la función ----------
-def armar_prompt_sistema() -> str:
-    plantilla = (RAIZ / CONFIG["prompt"]["archivo"]).read_text(encoding="utf-8")
+def armar_prompt_sistema(archivo: str | None = None) -> str:
+    """archivo: ruta del prompt; por defecto el de [prompt] en config.toml (PE2)."""
+    plantilla = (RAIZ / (archivo or CONFIG["prompt"]["archivo"])).read_text(encoding="utf-8")
     esquema = json.dumps(Salida.model_json_schema(), ensure_ascii=False, indent=2)
     return (plantilla.replace("{umbral_revision}", str(UMBRAL_REVISION))
                      .replace("{esquema_json}", esquema))
@@ -66,7 +68,7 @@ def extraer_json(texto: str) -> str:
 
 
 def armar_resultado(ok, etapa, proveedor, intentos, tokens_entrada, tokens_salida,
-                    inicio, ruta="LLM", **datos):
+                    inicio, ruta="LLM", version_prompt=None, **datos):
     """Toda respuesta del motor, exitosa o no, lleva la misma medición."""
     conocido = proveedor in PROVEEDORES
     return {
@@ -82,7 +84,7 @@ def armar_resultado(ok, etapa, proveedor, intentos, tokens_entrada, tokens_salid
         "proveedor": proveedor,
         "modelo": datos_proveedor(proveedor)["modelo"] if conocido else None,
         "plan": datos_proveedor(proveedor)["plan"] if conocido else None,
-        "version_prompt": CONFIG["prompt"]["version"],
+        "version_prompt": version_prompt or CONFIG["prompt"]["version"],
     }
 
 
@@ -98,6 +100,7 @@ def cruce_por_codigo(entrada: Entrada) -> Salida | None:
                     "score_confianza": 1.0,
                     "estado_cruce": EstadoCruce.EXACTO,
                     "motivo": "El código del proveedor coincide con el del ERP; resuelto sin IA.",
+                    "fuentes": [c.fragmento_id] if c.fragmento_id else [],  # PE3
                 },
                 context={"entrada": entrada, "origen": "regla"},
             )
@@ -105,9 +108,16 @@ def cruce_por_codigo(entrada: Entrada) -> Salida | None:
 
 
 # --- 3. El motor -------------------------------------------------------------
-def procesar(datos: dict, proveedor: str | None = None, llamar=None) -> dict:
-    """llamar sirve para las pruebas: les pasamos un modelo simulado y no se usa ninguna API."""
+def procesar(datos: dict, proveedor: str | None = None, llamar=None,
+             prompt: dict | None = None) -> dict:
+    """llamar sirve para las pruebas: les pasamos un modelo simulado y no se usa ninguna API.
+
+    prompt: {"archivo": ..., "version": ...}. Por defecto, el de la PE2; el RAG usa el v3.
+    """
+    prompt = prompt or {"archivo": CONFIG["prompt"]["archivo"],
+                        "version": CONFIG["prompt"]["version"]}
     inicio = time.perf_counter()
+    resultado = partial(armar_resultado, version_prompt=prompt["version"])
     proveedor = proveedor_activo(proveedor)
     tokens_entrada = tokens_salida = 0
     intentos = 0
@@ -119,29 +129,29 @@ def procesar(datos: dict, proveedor: str | None = None, llamar=None) -> dict:
         errores = describir_errores(error)
         for e in errores:
             log.warning("Entrada inválida: campo '%s': %s", e["campo"], e["problema"])
-        return armar_resultado(False, "VALIDACION_ENTRADA", proveedor, 0, 0, 0, inicio,
+        return resultado(False, "VALIDACION_ENTRADA", proveedor, 0, 0, 0, inicio,
                                ruta="-", errores=errores)
 
     # Etapa 2: si los códigos coinciden, lo resuelve una regla. Cero tokens.
     exacto = cruce_por_codigo(entrada)
     if exacto:
-        return armar_resultado(True, "OK", proveedor, 0, 0, 0, inicio, ruta="REGLA",
+        return resultado(True, "OK", proveedor, 0, 0, 0, inicio, ruta="REGLA",
                                salida=exacto.model_dump(mode="json"))
 
     # Etapa 3: revisar que el proveedor exista y que su clave esté en .env.
     if proveedor not in PROVEEDORES:
-        return armar_resultado(False, "CONFIGURACION", proveedor, 0, 0, 0, inicio,
+        return resultado(False, "CONFIGURACION", proveedor, 0, 0, 0, inicio,
                                errores=[{"campo": "proveedor", "problema":
                                          f"usá uno de estos: {', '.join(PROVEEDORES)}"}])
     if llamar is None:
         variable = falta_clave(proveedor)
         if variable:
-            return armar_resultado(False, "CONFIGURACION", proveedor, 0, 0, 0, inicio,
+            return resultado(False, "CONFIGURACION", proveedor, 0, 0, 0, inicio,
                                    errores=[{"campo": variable,
                                              "problema": "falta la clave en el archivo .env"}])
         llamar = llamar_modelo
 
-    sistema = armar_prompt_sistema()
+    sistema = armar_prompt_sistema(prompt["archivo"])
     mensajes = [{"role": "user", "content": entrada.model_dump_json()}]
     contexto = {"entrada": entrada}
 
@@ -156,7 +166,7 @@ def procesar(datos: dict, proveedor: str | None = None, llamar=None) -> dict:
             # y sin esconderlo: lo clasificamos y guardamos su tipo y su mensaje.
             etapa, problema = clasificar_error(error)
             log.error("Intento %d: error de API (%s): %s", intentos, etapa, problema)
-            return armar_resultado(False, etapa, proveedor, intentos, tokens_entrada,
+            return resultado(False, etapa, proveedor, intentos, tokens_entrada,
                                    tokens_salida, inicio,
                                    errores=[{"campo": "api", "problema": problema}])
 
@@ -165,7 +175,7 @@ def procesar(datos: dict, proveedor: str | None = None, llamar=None) -> dict:
 
         try:
             salida = Salida.model_validate_json(extraer_json(texto), context=contexto)
-            return armar_resultado(True, "OK", proveedor, intentos, tokens_entrada,
+            return resultado(True, "OK", proveedor, intentos, tokens_entrada,
                                    tokens_salida, inicio, salida=salida.model_dump(mode="json"))
         except ValidationError as error:
             errores = describir_errores(error)
@@ -180,7 +190,7 @@ def procesar(datos: dict, proveedor: str | None = None, llamar=None) -> dict:
 
     # Si llegamos acá, falló la validación en todos los intentos: el artículo
     # queda sin sugerencia y lo cruza una persona.
-    return armar_resultado(False, "VALIDACION_SALIDA", proveedor, intentos, tokens_entrada,
+    return resultado(False, "VALIDACION_SALIDA", proveedor, intentos, tokens_entrada,
                            tokens_salida, inicio, errores=errores)
 
 

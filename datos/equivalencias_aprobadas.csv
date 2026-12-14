@@ -1,0 +1,5 @@
+codigo_erp,descripcion_erp,proveedor,codigo_proveedor,descripcion_proveedor,unidad,factor,aprobado_por,fecha
+310245,MANIJA BARRAL 128 MM ACERO INOXIDABLE,metalurgica_oeste,MB128-IM,MANIJA BARRAL INOX 128 MACIZA,UNI,1,socio.director,2026-10-02
+230110,BISAGRA CAZOLETA 35 MM RECTA,herrajes_norte,BC35-R,BIS. CAZ. 35 RECTA,DOC,12,socio.director,2026-10-02
+240300,TORNILLO PARA BISAGRA 3.5 X 16,herrajes_norte,TB-3516,TORN. P/BISAGRA TORNIMAX 3.5 x 16,MIL,1000,socio.director,2026-10-09
+105010,TARUGO NYLON 8 MM CON TOPE,bulonera_sur,TN-08T,TARUGO NYLON C/TOPE 8 mm,MIL,1000,socio.director,2026-10-09

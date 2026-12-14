@@ -71,3 +71,34 @@ plan = "gratis"
 precio_entrada = 0.075   # tarifa vigente en oct. 2026 (la de lanzamiento era 0.10)
 precio_salida = 0.30     # (la de lanzamiento era 0.50)
 # https://groq.com/pricing  ·  límites del plan gratuito: https://console.groq.com/docs/rate-limits
+
+# --- PE3: RAG con permisos ---------------------------------------------------------
+# Datos sintéticos en datos/. El índice (chroma_db/) y la base del ERP (*.sqlite) se
+# generan con  uv run python src/ingesta.py  y no se suben a GitHub.
+[rag]
+coleccion = "fde_rag"
+ruta_chroma = "chroma_db"
+ruta_catalogo_db = "datos/erp/catalogo.sqlite"
+carpeta_datos = "datos"
+prompt = "prompts/sistema_v3.txt"
+version_prompt = "sistema_v3"
+k_candidatos = 8      # filas de la lista del proveedor que llegan al prompt
+k_contexto = 2        # por fuente: 2 de condiciones del proveedor y 2 de criterios generales
+rrf_k = 60            # constante de Reciprocal Rank Fusion
+# Embeddings locales: sin clave, sin costo y sin que los datos salgan de la máquina.
+embedding_modelo = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+
+[rag.chunking]
+tamano = 500          # caracteres por fragmento (solo documentos de texto)
+solapamiento = 50     # 10%: lo que comparten dos fragmentos vecinos
+
+# Roles de la PE1 (requisito 5). Un documento sin roles lo ve solo DIRECCION.
+[rag.roles]
+DIRECCION = "aprueba equivalencias; ve bonificaciones y costos netos"
+OPERADOR_ADMIN = "sube listas y revisa sugerencias; no ve condiciones confidenciales"
+
+# usuario -> rol. En producción sale del login del panel.
+[rag.usuarios]
+"socio.director" = "DIRECCION"
+"admin.operadora" = "OPERADOR_ADMIN"
+"admin.suplente" = "OPERADOR_ADMIN"

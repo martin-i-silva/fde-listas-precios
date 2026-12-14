@@ -1,0 +1,139 @@
+{
+  "ok": true,
+  "etapa": "OK",
+  "ruta": "LLM",
+  "salida": {
+    "codigo_erp": "104560",
+    "codigo_proveedor_sugerido": null,
+    "factor_conversion_um": null,
+    "score_confianza": 0.0,
+    "estado_cruce": "SIN_COINCIDENCIA",
+    "motivo": "El ERP indica un tornillo autoperforante 14x3 punta mecha cabeza hexagonal, pero la lista del proveedor no contiene ningún artículo con esa medida; los únicos 14x disponibles son 14x1 y 14x2, y la medida 14x3 ya está fuera de producción según condiciones de bulonera sur. Por eso no hay coincidencia.",
+    "fuentes": [
+      "condiciones_bulonera_sur#2",
+      "criterios_equivalencia#1"
+    ],
+    "requiere_humano": true
+  },
+  "intentos": 1,
+  "tokens_entrada": 2453,
+  "tokens_salida": 1025,
+  "costo_usd": 0.000491,
+  "latencia_ms": 1708,
+  "proveedor": "groq",
+  "modelo": "openai/gpt-oss-20b",
+  "plan": "gratis",
+  "version_prompt": "sistema_v3",
+  "usuario": "admin.operadora",
+  "codigo_erp": "104560",
+  "descripcion_erp": "TORNILLO AUTOPERFORANTE 14 X 3 PUNTA MECHA CABEZA HEXAGONAL",
+  "requiere_humano": true,
+  "fuentes": [
+    {
+      "fragmento_id": "condiciones_bulonera_sur#2",
+      "documento": "condiciones_bulonera_sur",
+      "seccion": "Cambios de código"
+    },
+    {
+      "fragmento_id": "criterios_equivalencia#1",
+      "documento": "criterios_equivalencia",
+      "seccion": "Cuándo dos artículos son el mismo producto"
+    }
+  ],
+  "rol": "OPERADOR_ADMIN",
+  "proveedor_lista": "bulonera_sur",
+  "recuperacion": {
+    "rol": "OPERADOR_ADMIN",
+    "filtro_candidatos": {
+      "$and": [
+        {
+          "rol_OPERADOR_ADMIN": true
+        },
+        {
+          "proveedor": {
+            "$in": [
+              "bulonera_sur"
+            ]
+          }
+        },
+        {
+          "tipo": {
+            "$in": [
+              "lista"
+            ]
+          }
+        },
+        {
+          "al_llm": true
+        }
+      ]
+    },
+    "filtros_contexto": [
+      {
+        "$and": [
+          {
+            "rol_OPERADOR_ADMIN": true
+          },
+          {
+            "proveedor": {
+              "$in": [
+                "bulonera_sur"
+              ]
+            }
+          },
+          {
+            "tipo": {
+              "$in": [
+                "documento"
+              ]
+            }
+          },
+          {
+            "al_llm": true
+          }
+        ]
+      },
+      {
+        "$and": [
+          {
+            "rol_OPERADOR_ADMIN": true
+          },
+          {
+            "proveedor": {
+              "$in": [
+                "todos"
+              ]
+            }
+          },
+          {
+            "tipo": {
+              "$in": [
+                "documento"
+              ]
+            }
+          },
+          {
+            "al_llm": true
+          }
+        ]
+      }
+    ],
+    "candidatos": [
+      "lista_bulonera_sur#TA-1410",
+      "lista_bulonera_sur#TA-1420",
+      "lista_bulonera_sur#TA-0834",
+      "lista_bulonera_sur#TU-14",
+      "lista_bulonera_sur#TA-0810",
+      "lista_bulonera_sur#TA-0812",
+      "lista_bulonera_sur#TF-4030",
+      "lista_bulonera_sur#TA-0834A"
+    ],
+    "contexto": [
+      "condiciones_bulonera_sur#2",
+      "condiciones_bulonera_sur#1",
+      "criterios_equivalencia#2",
+      "criterios_equivalencia#1"
+    ],
+    "latencia_recuperacion_ms": 39
+  }
+}
