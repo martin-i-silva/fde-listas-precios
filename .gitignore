@@ -13,3 +13,8 @@ __pycache__/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Índices y bases generados (se recrean con src/ingesta.py)
+chroma_db/
+chroma_eval/
+*.sqlite

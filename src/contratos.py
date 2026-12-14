@@ -7,8 +7,8 @@ Historia de usuario 1 (PE1):
     de carga de códigos, para destrabar el alta de los ~55 proveedores que hoy postergo.
 
 Cada consulta al motor es UN artículo del ERP más una lista corta de candidatos de la
-lista del proveedor. La búsqueda de esos candidatos en el catálogo (RAG) queda fuera de
-esta entrega: acá llegan ya preseleccionados.
+lista del proveedor. En la PE2 los candidatos llegaban preseleccionados. Desde la PE3 los
+busca el RAG (src/rag.py), que además agrega fragmentos de contexto y exige fuentes.
 """
 
 from enum import Enum
@@ -17,6 +17,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    computed_field,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -61,6 +62,18 @@ class Candidato(BaseModel):
     codigo_proveedor: str = Field(pattern=PATRON_CODIGO_PROVEEDOR)
     descripcion: str = Field(min_length=3, max_length=200)
     unidad: Unidad
+    # PE3: el fragmento del índice de donde salió. Lo completa el RAG; en la PE2 no viene.
+    fragmento_id: str | None = Field(default=None, max_length=80)
+
+
+class FragmentoContexto(BaseModel):
+    """PE3: un fragmento recuperado (criterio, condición o equivalencia aprobada)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fragmento_id: str = Field(max_length=80)
+    documento: str = Field(max_length=80)
+    texto: str = Field(min_length=1, max_length=2000)
 
 
 class Entrada(BaseModel):
@@ -74,6 +87,8 @@ class Entrada(BaseModel):
     descripcion_erp: str = Field(min_length=5, max_length=200)
     # Regla 3 (rango): entre 1 y 10 candidatos; más candidatos encarecen cada consulta.
     candidatos: list[Candidato] = Field(min_length=1, max_length=10)
+    # PE3: evidencia de apoyo que trae el RAG. Vacía en la PE2.
+    contexto: list[FragmentoContexto] = Field(default_factory=list, max_length=6)
 
     @field_validator("descripcion_erp")
     @classmethod
@@ -92,6 +107,11 @@ class Entrada(BaseModel):
 
     def buscar(self, codigo_proveedor: str) -> Candidato | None:
         return next((c for c in self.candidatos if c.codigo_proveedor == codigo_proveedor), None)
+
+    def fragmentos(self) -> set[str]:
+        """Los fragmento_id que el modelo puede citar. Vacío en la PE2."""
+        ids = {c.fragmento_id for c in self.candidatos if c.fragmento_id}
+        return ids | {f.fragmento_id for f in self.contexto}
 
 
 # --- Salida --------------------------------------------------------------------
@@ -119,6 +139,19 @@ class Salida(BaseModel):
     estado_cruce: EstadoCruce
     motivo: str = Field(min_length=10, max_length=300,
                         description="Por qué, en una o dos oraciones, para quien revisa")
+    # PE3 (grounding): los fragmento_id que respaldan la sugerencia.
+    fuentes: list[str] = Field(
+        default_factory=list, max_length=8,
+        description="fragmento_id usados como evidencia, copiados tal cual: siempre el del "
+                    "candidato elegido, más los del contexto que hayas usado",
+    )
+
+    # PE3: lo decide una regla, no el modelo. Todo lo que no es una sugerencia segura
+    # pasa por una persona (HU1, criterio 2).
+    @computed_field
+    @property
+    def requiere_humano(self) -> bool:
+        return self.estado_cruce in (EstadoCruce.REVISAR, EstadoCruce.SIN_COINCIDENCIA)
 
     @field_validator("codigo_erp")
     @classmethod
@@ -180,6 +213,28 @@ class Salida(BaseModel):
         if valor == EstadoCruce.SUGERIDO_IA and score is not None and score < UMBRAL_REVISION:
             raise ValueError(f"con score {score} (menor a {UMBRAL_REVISION}) el estado "
                              "tiene que ser REVISAR: lo decide Dirección")
+        return valor
+
+
+    # Regla 9 (grounding, PE3): solo se citan fragmentos recuperados, y una sugerencia
+    # tiene que citar la fila del proveedor que eligió. Sin contexto RAG (PE2) no aplica.
+    @field_validator("fuentes")
+    @classmethod
+    def fuentes_recuperadas(cls, valor: list[str], info: ValidationInfo) -> list[str]:
+        entrada = _entrada(info)
+        if not entrada or not entrada.fragmentos():
+            return valor
+        validos = entrada.fragmentos()
+        inventados = [f for f in valor if f not in validos]
+        if inventados:
+            raise ValueError(f"{inventados} no son fragmentos recuperados: citá solo "
+                             "fragmento_id que aparezcan en candidatos o contexto")
+        codigo = info.data.get("codigo_proveedor_sugerido")
+        if codigo:
+            candidato = entrada.buscar(codigo)
+            if candidato and candidato.fragmento_id and candidato.fragmento_id not in valor:
+                raise ValueError(f"falta citar {candidato.fragmento_id}, la fila del "
+                                 f"candidato {codigo} que elegiste")
         return valor
 
 
