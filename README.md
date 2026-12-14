@@ -253,9 +253,13 @@ otra clave además de la de Groq. La primera vez se descargan ~220 MB.
 - **Híbrida contra vectorial:** en los tornillos 8 x 1 y 10 x 1 1/2, la vectorial pone la fila
   correcta tercera, detrás de medidas vecinas o de la variante punta aguja. La híbrida la pone
   primera. En la bisagra con cierre suave, la vectorial la deja octava y la híbrida tercera.
+  Buscando por código, la vectorial no ve los dígitos: con `310245` deja la equivalencia
+  aprobada en el puesto 14 y con `TA-1015` pone primero a `TA-1010`; la híbrida acierta las dos.
 - **Punta a punta** (`golden_llm.md`): 5 de 5 artículos con el estado esperado, todos al primer
   intento, ~2.400 tokens de entrada por consulta.
-- **Permisos** (`tests_rag.txt`): 34 tests del RAG, más los 33 de la PE2.
+- **Permisos** (`tests_rag.txt`): 38 tests del RAG, más los 33 de la PE2.
+- **Una respuesta con `requiere_humano`** (`respuesta_104560.json`): el artículo discontinuado,
+  con la traza de la recuperación (filtros, candidatos y contexto).
 
 ### Decisiones y trade-offs
 
@@ -274,7 +278,8 @@ otra clave además de la de Groq. La primera vez se descargan ~220 MB.
   Las 5 corridas posteriores del mismo artículo salieron bien al primer intento.
 - **Embeddings locales en lugar de una API.** Gratis, sin otra clave y sin que las
   descripciones salgan de la máquina. Su debilidad son las medidas y los códigos casi iguales,
-  y eso lo compensa el BM25. Si la exactitud no alcanzara, se prueba un modelo más grande
+  y eso lo compensa el BM25. El tokenizador del BM25 guarda los códigos con guion enteros
+  (`TA-0810`) además de sus partes, para que `TA-0810A` no empate con `TA-0810`. Si la exactitud no alcanzara, se prueba un modelo más grande
   (`paraphrase-multilingual-mpnet-base-v2`, 768 dimensiones) cambiando una línea de
   `config.toml` y volviendo a correr la ingesta.
 - **Cuándo dejar ChromaDB.** Chroma embebido alcanza mientras el índice entre en una máquina y

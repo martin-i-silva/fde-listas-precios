@@ -238,6 +238,13 @@ def test_hibrida_distingue_medidas_casi_iguales(entorno):
     assert traza.resultados[0].fragmento_id == "lista_bulonera_sur#TA-0810"
 
 
+
+@pytest.mark.parametrize("codigo", ["TA-0810A", "TA-0810", "BC35-RCS", "MB128-IM"])
+def test_bm25_encuentra_el_codigo_exacto_con_guion(entorno, codigo):
+    col, embedder, _ = entorno
+    traza = buscar(codigo, DIRECTOR, 1, col, embedder, modo="bm25", tipos=["lista"])
+    assert traza.resultados[0].fragmento_id.endswith("#" + codigo)
+
 # --- Ingesta -----------------------------------------------------------------------------------
 def test_documento_sin_roles_lo_ve_solo_direccion(tmp_path):
     md = tmp_path / "sin_acl.md"

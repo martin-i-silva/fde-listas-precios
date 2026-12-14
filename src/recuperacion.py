@@ -30,10 +30,18 @@ for _usuario, _rol in USUARIOS.items():
 STOPWORDS = set("a al con de del el en la las lo los para por que se sin su un una y o".split())
 
 
+CODIGO = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")  # TA-0810, BC35-RCS, TA-0810A
+
+
 def tokenizar(texto: str) -> list[str]:
-    """Minúsculas, sin tildes. Conserva medidas como 3/4 o 3.5 en un solo token."""
+    """Minúsculas, sin tildes. Conserva medidas como 3/4 o 3.5 en un solo token.
+
+    Un código con guion (TA-0810) suma un token entero además de sus partes: así el
+    código exacto le gana a TA-0810A o TP-0810, y "TA 0810" sin guion igual encuentra algo.
+    """
     t = unicodedata.normalize("NFKD", texto.lower()).encode("ascii", "ignore").decode()
-    return [w for w in re.findall(r"\d+(?:[./]\d+)?|[a-z]+", t) if w not in STOPWORDS]
+    partes = [w for w in re.findall(r"\d+(?:[./]\d+)?|[a-z]+", t) if w not in STOPWORDS]
+    return partes + CODIGO.findall(t)
 
 
 def rol_de(usuario: str) -> str:

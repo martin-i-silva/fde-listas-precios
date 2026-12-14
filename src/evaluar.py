@@ -131,7 +131,8 @@ def informe_llm(golden, embedder) -> str:
     col = abrir_coleccion()
     pausa = CONFIG["medicion"]["pausa_entre_consultas_s"]
     filas = []
-    for q in [q for q in golden if "codigo_erp" in q]:
+    preguntas = [q for q in golden if "codigo_erp" in q]
+    for q in preguntas:
         r = responder({"usuario": q["usuario"], "codigo_erp": q["codigo_erp"]}, col, embedder)
         salida = r.get("salida") or {}
         estado = salida.get("estado_cruce", r["etapa"])
@@ -146,7 +147,7 @@ def informe_llm(golden, embedder) -> str:
                       "Tokens": f"{r['tokens_entrada']}/{r['tokens_salida']}",
                       "ms": r.get("latencia_ms", 0)})
         print(f"  #{q['id']} {estado}")
-        if r.get("ruta") == "LLM" and q is not golden[-1]:
+        if r.get("ruta") == "LLM" and q is not preguntas[-1]:
             time.sleep(pausa)  # límite por minuto del plan gratuito (ver PE2)
     return "# Golden set de punta a punta (responder)\n\n" + tabla(filas) + "\n"
 
