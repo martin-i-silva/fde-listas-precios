@@ -1,12 +1,8 @@
-"""Catálogo del ERP en una base relacional (SQLite para el TP; Postgres en producción).
+"""Catálogo del ERP en una base relacional (SQLite; en producción, Postgres con pgvector).
 
 El catálogo no necesita búsqueda semántica: se consulta con WHERE exactos. Se carga una
 vez desde la exportación del ERP y responde qué artículos le compra la empresa a cada
 proveedor. Así, por cada lista nueva solo se sube la del proveedor.
-
-agru_3 es la marca, que no es lo mismo que el proveedor: una marca puede comprarse a más de
-un proveedor. Para el TP la exportación ya trae la columna proveedor; en el cliente hay que
-construir esa relación (ver README).
 
 El precio se guarda porque viene en la exportación, pero ninguna consulta de este módulo
 lo devuelve: no hay forma de que llegue al índice ni al prompt.
@@ -18,7 +14,7 @@ from pathlib import Path
 
 from configuracion import CONFIG, RAIZ
 
-COLUMNAS_PUBLICAS = ("codigo_erp", "descripcion", "agru_1", "agru_2", "agru_3", "proveedor")
+COLUMNAS_PUBLICAS = ("codigo_erp", "descripcion", "rubro", "subrubro", "marca", "proveedor")
 
 
 def ruta_db() -> Path:
@@ -35,11 +31,11 @@ def cargar(csv_erp: Path, db: Path | None = None) -> int:
         con.execute("DROP TABLE IF EXISTS articulos")
         con.execute("""CREATE TABLE articulos (
             codigo_erp TEXT PRIMARY KEY, descripcion TEXT NOT NULL,
-            agru_1 TEXT, agru_2 TEXT, agru_3 TEXT, proveedor TEXT NOT NULL,
+            rubro TEXT, subrubro TEXT, marca TEXT, proveedor TEXT NOT NULL,
             precio_lista REAL)""")
         con.executemany(
-            "INSERT INTO articulos VALUES (:codigo_erp, :descripcion, :agru_1, :agru_2, "
-            ":agru_3, :proveedor, :precio_lista)", filas)
+            "INSERT INTO articulos VALUES (:codigo_erp, :descripcion, :rubro, :subrubro, "
+            ":marca, :proveedor, :precio_lista)", filas)
     return len(filas)
 
 
